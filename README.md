@@ -8,6 +8,8 @@
 
 <p align="center">A continuously moving starfield screensaver for Fire TV, Android TV, and Google TV.</p>
 
+<p align="center"><strong><a href="https://github.com/jeremykenedy/fire-tv-toolkit#desktop-app">Install with Fire TV Toolkit</a></strong><br>Download Toolkit for macOS, Windows or Linux, connect your TV and open <a href="https://github.com/jeremykenedy/fire-tv-toolkit/blob/main/docs/DESKTOP.md#install-all-screensavers">Screensavers</a>.</p>
+
 <p align="center">
     <a href="https://github.com/jeremykenedy/starfield-drift/releases"><img src="https://img.shields.io/github/v/release/jeremykenedy/starfield-drift?label=latest%20release" alt="Latest release"></a>
     <a href="https://github.com/jeremykenedy/starfield-drift/releases"><img src="https://img.shields.io/github/downloads/jeremykenedy/starfield-drift/total" alt="GitHub release downloads"></a>
