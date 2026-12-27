@@ -2,163 +2,183 @@ package com.jeremykenedy.starfielddrift;
 
 import android.content.Context;
 import android.content.SharedPreferences;
-import android.graphics.Canvas;
-import android.graphics.LinearGradient;
-import android.graphics.Paint;
-import android.graphics.Shader;
+import android.opengl.GLES20;
+import android.opengl.GLSurfaceView;
+import android.os.Handler;
+import android.os.Looper;
 import android.os.SystemClock;
 import android.preference.PreferenceManager;
-import android.view.View;
-
+import java.nio.FloatBuffer;
 import java.util.Random;
+import javax.microedition.khronos.egl.EGLConfig;
+import javax.microedition.khronos.opengles.GL10;
 
-final class StarfieldSceneView extends View {
-    private static final int[] NATURAL_COLORS = {0xffbfd9ff, 0xffffe3c2, 0xffd8e7ff, 0xfffff5dc, 0xffffffff};
-    private static final int[] BLUE_COLORS = {0xffb9d5ff, 0xffe8f2ff, 0xff9bbdff, 0xffcbdcff, 0xffffffff};
-    private static final int[] AMBER_COLORS = {0xffffd8a1, 0xfffff0cf, 0xffffb97e, 0xffffe2b7, 0xffffffff};
-    private final Paint paint = new Paint(Paint.ANTI_ALIAS_FLAG);
-    private final Random random = new Random(76091L);
-    private final Star[] stars;
-    private final Meteor[] meteors;
-    private final StarfieldOptions options;
-    private LinearGradient background;
-    private long startedAt;
-    private boolean running;
-    private final boolean showClock;
-    private final ClockOverlay clock;
-
-    StarfieldSceneView(Context context) {
-        super(context);
-        clock = new ClockOverlay(context);
-        showClock = PreferenceManager.getDefaultSharedPreferences(context).getBoolean("show_clock", false);
-        setLayerType(View.LAYER_TYPE_HARDWARE, null);
-        SharedPreferences preferences = PreferenceManager.getDefaultSharedPreferences(context);
-        options = StarfieldOptions.resolve(preferences.getString("density", "balanced"),
-                preferences.getString("motion", "normal"), preferences.getString("palette", "natural"),
-                preferences.getString("brightness", "standard"), preferences.getString("meteors", "occasional"),
-                preferences.getBoolean("randomize_all", false), new Random(System.currentTimeMillis()));
-        stars = new Star[options.count];
-        for (int i = 0; i < stars.length; i++) {
-            stars[i] = new Star(random.nextFloat(), random.nextFloat(), 0.35f + random.nextFloat() * 2.0f,
-                    0.25f + random.nextFloat() * 0.75f, random.nextFloat() * 6.28f,
-                    random.nextFloat() * 1.6f + 1.1f, random.nextInt(5));
-        }
-        meteors = new Meteor[options.meteors];
-        for (int i = 0; i < meteors.length; i++) {
-            meteors[i] = new Meteor(random.nextFloat(), random.nextFloat() * 30_000f, 0.45f + random.nextFloat() * 0.5f);
-        }
-    }
-
-    void start() {
-        if (!running) {
-            running = true;
-            startedAt = SystemClock.uptimeMillis();
-            postInvalidateOnAnimation();
-        }
-    }
-
-    void stop() {
-        running = false;
-        removeCallbacks(invalidator);
-    }
-
-    @Override
-    protected void onDraw(Canvas canvas) {
-        super.onDraw(canvas);
-        if (getWidth() == 0 || getHeight() == 0) return;
-        float time = (SystemClock.uptimeMillis() - startedAt) / 1000f;
-        drawBackground(canvas);
-        drawStars(canvas, time);
-        drawMeteors(canvas, time);
-        if (showClock) clock.draw(canvas, getWidth(), getHeight(), time);
-        if (running) postDelayed(invalidator, 41L);
-    }
-
-    @Override
-    protected void onSizeChanged(int width, int height, int oldWidth, int oldHeight) {
-        super.onSizeChanged(width, height, oldWidth, oldHeight);
-        if (width <= 0 || height <= 0) return;
-        int top = options.palette == 2 ? 0xff130d12 : options.palette == 1 ? 0xff071426 : 0xff080b16;
-        int bottom = options.palette == 2 ? 0xff020207 : options.palette == 1 ? 0xff020610 : 0xff02030a;
-        background = new LinearGradient(0, 0, 0, height, top, bottom, Shader.TileMode.CLAMP);
-    }
-
-    private final Runnable invalidator = new Runnable() {
+final class StarfieldSceneView extends GLSurfaceView implements GLSurfaceView.Renderer {
+  private final SharedPreferences prefs;
+  private final StarfieldOptions options;
+  private final Handler frames = new Handler(Looper.getMainLooper());
+  private final FloatBuffer stars, quad = SpaceGpu.floats(SpaceGpu.QUAD);
+  private final SpaceGpu gpu;
+  private final int camera, lens, nebula, trails, twinkle, depth, bloom, interval;
+  private final boolean clock;
+  private final int starCount;
+  private int width, height, sky, points;
+  private long start;
+  private boolean running;
+  private final Runnable next =
+      new Runnable() {
         @Override
         public void run() {
-            if (running) invalidate();
+          if (running) {
+            requestRender();
+            frames.postDelayed(this, interval);
+          }
         }
-    };
+      };
 
-    private void drawBackground(Canvas canvas) {
-        paint.setShader(background);
-        canvas.drawRect(0, 0, getWidth(), getHeight(), paint);
-        paint.setShader(null);
+  StarfieldSceneView(Context context) {
+    super(context);
+    gpu = new SpaceGpu(context);
+    prefs = PreferenceManager.getDefaultSharedPreferences(context);
+    options =
+        StarfieldOptions.resolve(
+            prefs.getString("density", "balanced"),
+            prefs.getString("motion", "normal"),
+            prefs.getString("palette", "natural"),
+            prefs.getString("brightness", "standard"),
+            prefs.getString("meteors", "occasional"),
+            prefs.getBoolean("randomize_all", false),
+            new Random());
+    camera = setting("camera");
+    lens = setting("lens");
+    nebula = setting("nebula");
+    trails = setting("trails");
+    twinkle = setting("twinkle");
+    depth = setting("depth");
+    bloom = setting("bloom");
+    interval = new int[] {50, 33, 16}[setting("quality")];
+    clock = prefs.getBoolean("show_clock", false);
+    starCount = options.count * 3;
+    float[] data = new float[(starCount + options.meteors) * 4];
+    Random random = new Random(76091);
+    for (int i = 0; i < data.length; i += 4) {
+      data[i] = (random.nextFloat() - .5f) * 44;
+      data[i + 1] = (random.nextFloat() - .5f) * 28;
+      data[i + 2] = random.nextFloat() * 40;
+      data[i + 3] = random.nextFloat();
     }
-
-    private void drawStars(Canvas canvas, float time) {
-        for (Star star : stars) {
-            float drift = time * options.speed * star.depth * 12f;
-            float x = (star.x * getWidth() + (float) Math.sin(time * 0.025f + star.phase) * star.depth * 8f) % getWidth();
-            float y = (star.y * getHeight() + drift) % getHeight();
-            float twinkle = 0.53f + 0.47f * (float) Math.sin(time * star.twinkle + star.phase);
-            int alpha = Math.min(255, Math.max(0, (int) (star.alpha * (0.6f + twinkle * 0.4f)
-                    * options.brightness * 255f)));
-            paint.setColor(starColor(star.color));
-            paint.setAlpha(alpha);
-            canvas.drawCircle(x, y, star.radius * (0.7f + twinkle * 0.3f), paint);
-            if (star.radius > 1.85f && twinkle > 0.92f) {
-                paint.setAlpha(alpha / 3);
-                canvas.drawCircle(x, y, star.radius * 2.4f, paint);
-            }
-        }
-        paint.setAlpha(255);
+    for (int i = starCount * 4; i < data.length; i += 4) {
+      data[i] = (random.nextFloat() - .5f) * 2;
+      data[i + 1] = random.nextFloat() * .8f;
+      data[i + 2] = random.nextFloat() * 58;
+      data[i + 3] = 2 + random.nextFloat();
     }
+    stars = SpaceGpu.floats(data);
+    setEGLContextClientVersion(2);
+    setRenderer(this);
+    setRenderMode(RENDERMODE_WHEN_DIRTY);
+    setPreserveEGLContextOnPause(true);
+  }
 
-    private void drawMeteors(Canvas canvas, float time) {
-        for (Meteor meteor : meteors) {
-            float cycle = (time + meteor.offset / 1000f) % 58f;
-            if (cycle > 2.8f) continue;
-            float progress = cycle / 2.8f;
-            float x = (meteor.x + progress * 0.42f) * getWidth();
-            float y = (0.1f + progress * 0.55f) * getHeight();
-            paint.setColor(0xffdceaff);
-            paint.setAlpha((int) (options.brightness * 215f * (1f - progress * 0.45f)));
-            paint.setStrokeWidth(1.4f + meteor.weight * 1.8f);
-            canvas.drawLine(x, y, x - getWidth() * 0.085f, y - getHeight() * 0.075f, paint);
-        }
-        paint.setAlpha(255);
-    }
+  private int setting(String key) {
+    return SpaceControls.index(key, prefs.getString(key, ""));
+  }
 
-    private int starColor(int type) {
-        if (options.palette == 1) return BLUE_COLORS[type];
-        if (options.palette == 2) return AMBER_COLORS[type];
-        return NATURAL_COLORS[type];
-    }
+  void start() {
+    if (running) return;
+    start = SystemClock.uptimeMillis();
+    onResume();
+    running = true;
+    frames.post(next);
+  }
 
-    private static final class Star {
-        final float x, y, radius, alpha, phase, twinkle, depth;
-        final int color;
+  void stop() {
+    running = false;
+    frames.removeCallbacks(next);
+    onPause();
+  }
 
-        Star(float x, float y, float radius, float alpha, float phase, float twinkle, int color) {
-            this.x = x;
-            this.y = y;
-            this.radius = radius;
-            this.alpha = alpha;
-            this.phase = phase;
-            this.twinkle = twinkle;
-            this.depth = 0.3f + radius * 0.35f;
-            this.color = color;
-        }
-    }
+  @Override
+  public void onSurfaceCreated(GL10 gl, EGLConfig config) {
+    sky = SpaceGpu.program(SpaceGpu.QUAD_VERTEX, SKY);
+    points = SpaceGpu.program(STARS, SPRITE);
+    gpu.createClock();
+  }
 
-    private static final class Meteor {
-        final float x, offset, weight;
+  @Override
+  public void onSurfaceChanged(GL10 gl, int w, int h) {
+    width = w;
+    height = h;
+    GLES20.glViewport(0, 0, w, h);
+  }
 
-        Meteor(float x, float offset, float weight) {
-            this.x = x;
-            this.offset = offset;
-            this.weight = weight;
-        }
-    }
+  @Override
+  public void onDrawFrame(GL10 gl) {
+    if (height == 0) return;
+    float time = (SystemClock.uptimeMillis() - start) / 1000f;
+    GLES20.glDisable(GLES20.GL_DEPTH_TEST);
+    GLES20.glDisable(GLES20.GL_BLEND);
+    GLES20.glUseProgram(sky);
+    SpaceGpu.value(sky, "uTime", time);
+    SpaceGpu.value(sky, "uAspect", width / (float) height);
+    SpaceGpu.value(sky, "uNebula", nebula * .6f);
+    SpaceGpu.value(sky, "uPalette", options.palette);
+    SpaceGpu.attribute(sky, "aPosition", quad, 2);
+    GLES20.glDrawArrays(GLES20.GL_TRIANGLE_STRIP, 0, 4);
+    GLES20.glUseProgram(points);
+    GLES20.glEnable(GLES20.GL_BLEND);
+    GLES20.glBlendFunc(GLES20.GL_ONE, GLES20.GL_ONE);
+    SpaceGpu.value(points, "uTime", time);
+    SpaceGpu.value(points, "uAspect", width / (float) height);
+    SpaceGpu.value(points, "uScale", height / 1080f);
+    SpaceGpu.value(points, "uSpeed", options.speed * (camera == 2 ? 4f : .65f));
+    SpaceGpu.value(points, "uCamera", camera);
+    SpaceGpu.value(points, "uLens", new float[] {1.7f, 1.25f, .9f}[lens]);
+    SpaceGpu.value(points, "uDepth", new float[] {26, 40, 58}[depth]);
+    SpaceGpu.value(points, "uTwinkle", twinkle * .15f);
+    SpaceGpu.value(points, "uTrail", trails);
+    SpaceGpu.value(points, "uBloom", bloom);
+    SpaceGpu.value(points, "uBrightness", options.brightness);
+    SpaceGpu.value(points, "uPalette", options.palette);
+    SpaceGpu.attribute(points, "aStar", stars, 4);
+    GLES20.glDrawArrays(GLES20.GL_POINTS, 0, starCount + options.meteors);
+    GLES20.glDisable(GLES20.GL_BLEND);
+    if (clock) gpu.clock(width, height, time);
+  }
+
+  private static final String STARS =
+      "attribute vec4 aStar;uniform float"
+          + " uTime,uAspect,uScale,uSpeed,uCamera,uLens,uDepth,uTwinkle,uTrail,uBloom,uBrightness,uPalette;varying"
+          + " vec3 vColor;varying float vTrail,vBloom;varying vec2 vDirection;void"
+          + " main(){if(aStar.w>1.){float cycle=mod(uTime+aStar.z,58.);float"
+          + " progress=cycle/2.5;vec2"
+          + " p=vec2(aStar.x+progress*1.1,aStar.y-progress*.9);gl_Position=vec4(p,0.,1.);gl_PointSize=100.*uScale;vTrail=5.;vBloom=1.;vDirection=normalize(vec2(1.,1.));vColor=vec3(.65,.84,1.)*uBrightness*sin(clamp(progress,0.,1.)*3.14159)*step(progress,1.);return;}float"
+          + " z=1.5+mod(aStar.z-uTime*uSpeed,uDepth);vec2 p=aStar.xy;float"
+          + " orbit=uCamera==1.?uTime*.025:0.;p=mat2(cos(orbit),-sin(orbit),sin(orbit),cos(orbit))*p;p-=vec2(sin(uTime*.04),cos(uTime*.035))*.45;vec2"
+          + " screen=p*uLens/z;screen.x/=uAspect;gl_Position=vec4(screen,0.,1.);float"
+          + " mag=.7+pow(aStar.w,4.)*3.;float near=1.-smoothstep(1.,uDepth,z);float"
+          + " size=(1.1+mag*near*3.)*uScale;vTrail=uTrail;vBloom=uBloom;gl_PointSize=max(5.,size*(uTrail>0.?2.2:1.4));vDirection=normalize(screen+vec2(.0001));vec3"
+          + " cold=vec3(.48,.71,1.),warm=vec3(1.,.69,.40);vColor=mix(cold,warm,aStar.w);if(uPalette==1.)vColor=mix(cold,vec3(.85,.93,1.),aStar.w);if(uPalette==2.)vColor=mix(warm,vec3(1.,.92,.73),aStar.w);float"
+          + " pulse=1.-uTwinkle*.5+uTwinkle*.5*sin(uTime*(1.+aStar.w*3.)+aStar.z);vColor*=1.45*uBrightness*pulse*(.35+.65*near)*smoothstep(0.,1.,z-1.5)*(1.-smoothstep(uDepth-6.,uDepth,z));}";
+  private static final String SPRITE =
+      "precision highp float;varying vec3 vColor;varying float vTrail,vBloom;varying vec2"
+          + " vDirection;void main(){vec2 p=gl_PointCoord*2.-1.;float along=dot(p,vDirection);float"
+          + " across=dot(p,vec2(-vDirection.y,vDirection.x));float"
+          + " r=length(vec2(across*(1.+vTrail*1.6),along));float core=exp(-r*r*9.);float"
+          + " glow=exp(-r*r*4.)*.20*vBloom;float"
+          + " sparkle=exp(-abs(p.x*p.y)*130.)*exp(-dot(p,p)*5.)*.13;gl_FragColor=vec4(vColor*(core+glow+sparkle),1.);}";
+  private static final String SKY =
+      "precision highp float;varying vec2 vUv;uniform float uTime,uAspect,uNebula,uPalette;float"
+          + " hash(vec2 p){return fract(sin(dot(p,vec2(127.1,311.7)))*43758.5453);}float noise(vec2"
+          + " p){vec2 i=floor(p),f=fract(p);f=f*f*(3.-2.*f);return"
+          + " mix(mix(hash(i),hash(i+vec2(1,0)),f.x),mix(hash(i+vec2(0,1)),hash(i+1.),f.x),f.y);}float"
+          + " cloud(vec2 p){float n=0.,a=.55;for(int"
+          + " i=0;i<4;i++){n+=noise(p)*a;p=mat2(.8,.6,-.6,.8)*p*2.1;a*=.47;}return n;}void"
+          + " main(){vec2"
+          + " p=(vUv-.5)*vec2(uAspect,1.);p+=vec2(uTime*.0015,sin(uTime*.011)*.025);float"
+          + " dust=cloud(p*3.+cloud(p*2.));float veil=smoothstep(.22,.76,dust);vec3"
+          + " a=vec3(.03,.075,.15),b=vec3(.19,.045,.15);if(uPalette==2.){a=vec3(.14,.06,.012);b=vec3(.18,.025,.05);}vec3"
+          + " col=mix(a,b,cloud(p*2.+4.))*pow(veil,2.)*uNebula;float"
+          + " lane=cloud(p*5.+vec2(1.,3.));col*=.3+.7*smoothstep(.20,.65,lane);col+=vec3(.0006,.001,.003);float"
+          + " vignette=1.-.3*dot(p*.45,p*.45);gl_FragColor=vec4(pow(col*vignette,vec3(.78))*1.4,1.);}";
 }

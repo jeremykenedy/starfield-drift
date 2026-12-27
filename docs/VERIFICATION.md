@@ -1,5 +1,14 @@
 # Device verification
 
+## 1.2.0 emulator review
+
+The signed 1.2.0 build opened its settings and native OpenGL preview on Google TV API 34 at 1920 by 1080. Two preview captures show changed scene content. The [gallery](SCREENSHOTS.md) contains these captures and the current settings screen. The built app's screensaver thumbnail uses the current scene capture.
+
+Host settings and installer tests pass. The installer has 100% line and branch coverage. Shader syntax and an offscreen draw passed the macOS OpenGL smoke check. Actual shader compilation and drawing also succeeded in the Android TV preview. Physical Fire TV timing, sustained frame pacing, idle activation and the complete advanced control matrix remain pending.
+
+## Earlier verification
+
+
 Device checks distinguish app rendering from the vendor's screensaver manager. An emulator preview does not prove automatic idle activation, vendor settings behavior, native 4K composition, sustained thermal behavior, or performance on physical hardware.
 
 | Platform | Device and OS | Result |

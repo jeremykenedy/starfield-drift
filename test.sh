@@ -4,6 +4,7 @@ ROOT="$(cd "$(dirname "$0")" && pwd)"
 OUT="$ROOT/build/tests"
 mkdir -p "$OUT"
 javac -source 8 -target 8 -d "$OUT" \
+  "$ROOT/src/com/jeremykenedy/starfielddrift/SpaceControls.java" \
   "$ROOT/src/com/jeremykenedy/starfielddrift/StarfieldOptions.java" \
   "$ROOT/src/com/jeremykenedy/starfielddrift/SettingsValues.java" \
   "$ROOT/tests/StarfieldOptionsTest.java"

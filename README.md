@@ -45,19 +45,16 @@ The Android app requests no network permission and makes no network requests. It
 
 ## Features
 
-- Animated stars move at different apparent depths and subtly vary in brightness.
-- Natural, cool blue, and warm amber star palettes.
-- Sparse, balanced, dense, and packed star counts.
-- Slow, natural, and fast drift speeds.
-- Dim, standard, and bright star luminance settings.
-- Optional occasional or frequent meteor trails.
-- Per-setting random selection and optional randomization of all settings at each start.
-- Remote-friendly settings and a validated settings provider for host applications.
-- Android DreamService that pauses animation when it is not visible.
+| Feature | What it does | Guide |
+| --- | --- | --- |
+| Space travel | Perspective stars, a moving nebula and optional meteors. | [Preview](docs/SCREENSHOTS.md) |
+| Camera | Cruise, orbit or warp with field depth and lens controls. | [Camera settings](docs/CONFIGURATION.md#camera-and-rendering-controls) |
+| Starlight | Palettes, brightness, trails, glow and scintillation. | [Appearance settings](docs/CONFIGURATION.md) |
+| TV controls | Local preferences, frame rate and an optional moving clock. | [Configuration](docs/CONFIGURATION.md) |
 
 ## Requirements
 
-- Android 6.0 (API 23) or newer with DreamService support.
+- Android 6.0 (API 23) or newer with DreamService and OpenGL ES 2.0 support.
 - ADB for installation from a computer.
 - Android SDK platform 36 and build-tools 36.0.0 for local builds.
 
@@ -75,16 +72,13 @@ The installer fetches the latest signed release from GitHub, verifies its publis
 
 ## Configuration
 
-Open Starfield Drift from the TV launcher to change settings. Each option supports its own random choice. The global random setting chooses new options when a screensaver session begins. Full defaults and values are in [configuration](docs/CONFIGURATION.md).
+Open Starfield Drift from the TV launcher to change settings. The original scene controls support random choices. Camera and rendering controls keep their saved choices between sessions. Full defaults and values are in [configuration](docs/CONFIGURATION.md).
 
 ## Screenshots
 
-<p align="center">
-    <img src="docs/screenshots/starfield-preview.png" alt="A dense blue starfield with two moving meteor trails captured from the Android TV emulator" width="49%">
-    <img src="docs/screenshots/settings-android-tv.png" alt="Starfield Drift settings on an Android TV emulator" width="49%">
-</p>
+[![Starfield Drift 1.2.0 running on Google TV API 34](art/screenshots/scene-1.2.0-api34.png)](docs/SCREENSHOTS.md)
 
-Captures come from the running app; device and setting details are recorded in [device verification](docs/VERIFICATION.md).
+[View the moving scene and settings](docs/SCREENSHOTS.md). These captures come from the running Android TV application.
 
 ## Building and testing
 
@@ -98,6 +92,9 @@ bash scripts/test-coverage.sh
 The app has no third-party runtime dependencies. See [building](docs/BUILDING.md), [testing](docs/TESTING.md), and [architecture](docs/ARCHITECTURE.md).
 
 ## Documentation
+
+- [Scene and settings gallery](docs/SCREENSHOTS.md)
+- [Version 1.2.0](docs/releases/v1.2.0.md)
 
 - [Installation and removal](docs/INSTALLATION.md)
 - [Configuration and host settings](docs/CONFIGURATION.md)
